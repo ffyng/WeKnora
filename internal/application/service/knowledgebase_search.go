@@ -292,9 +292,13 @@ func (s *knowledgeBaseService) hybridSearchCandidates(ctx context.Context,
 	if len(params.QueryEmbedding) == 0 && embeddingKB != nil && !params.DisableVectorMatch {
 		emb, embErr := s.GetQueryEmbedding(ctx, embeddingKB.ID, params.QueryText)
 		if embErr != nil {
-			return nil, embErr
+			// Degrade to keyword-only retrieval instead of failing the whole
+			// search when the embedding model is unreachable.
+			logger.Warnf(ctx, "Query embedding failed, falling back to keyword-only retrieval: %v", embErr)
+			params.DisableVectorMatch = true
+		} else {
+			params.QueryEmbedding = emb
 		}
-		params.QueryEmbedding = emb
 	}
 
 	// Group KBs by (storeID, owner tenant), resolve the bound engine for
@@ -528,34 +532,36 @@ func (s *knowledgeBaseService) buildRetrievalParams(
 
 		queryEmbedding, err := s.resolveQueryEmbedding(ctx, embeddingKB, params, currentTenantID)
 		if err != nil {
-			return nil, err
-		}
+			// Degrade to keyword-only retrieval instead of failing the whole
+			// search when the embedding model is unreachable.
+			logger.Warnf(ctx, "Query embedding failed, skipping vector retrieval: %v", err)
+		} else {
+			appendVectorParams := func(kbIDs []string, knowledgeType string) {
+				retrieveParams = append(retrieveParams, types.RetrieveParams{
+					Query:                         params.QueryText,
+					Embedding:                     queryEmbedding,
+					KnowledgeBaseIDs:              kbIDs,
+					TopK:                          matchCount,
+					Threshold:                     params.VectorThreshold,
+					RetrieverType:                 types.VectorRetrieverType,
+					KnowledgeIDs:                  params.KnowledgeIDs,
+					TagIDs:                        params.TagIDs,
+					KnowledgeType:                 knowledgeType,
+					ExcludeGeneratedQuestionKBIDs: generatedQuestionKBIDs(kbIDs, questionOffKBIDs),
+				})
+			}
 
-		appendVectorParams := func(kbIDs []string, knowledgeType string) {
-			retrieveParams = append(retrieveParams, types.RetrieveParams{
-				Query:                         params.QueryText,
-				Embedding:                     queryEmbedding,
-				KnowledgeBaseIDs:              kbIDs,
-				TopK:                          matchCount,
-				Threshold:                     params.VectorThreshold,
-				RetrieverType:                 types.VectorRetrieverType,
-				KnowledgeIDs:                  params.KnowledgeIDs,
-				TagIDs:                        params.TagIDs,
-				KnowledgeType:                 knowledgeType,
-				ExcludeGeneratedQuestionKBIDs: generatedQuestionKBIDs(kbIDs, questionOffKBIDs),
-			})
+			// Document KBs use the default vector index; FAQ KBs use the FAQ
+			// index. A group containing both types yields one retrieval param
+			// per index so each KB is queried against the index it was written to.
+			if len(docVectorKBIDs) > 0 {
+				appendVectorParams(docVectorKBIDs, "")
+			}
+			if len(faqVectorKBIDs) > 0 {
+				appendVectorParams(faqVectorKBIDs, types.KnowledgeTypeFAQ)
+			}
+			logger.Info(ctx, "Vector retrieval parameters setup completed")
 		}
-
-		// Document KBs use the default vector index; FAQ KBs use the FAQ
-		// index. A group containing both types yields one retrieval param
-		// per index so each KB is queried against the index it was written to.
-		if len(docVectorKBIDs) > 0 {
-			appendVectorParams(docVectorKBIDs, "")
-		}
-		if len(faqVectorKBIDs) > 0 {
-			appendVectorParams(faqVectorKBIDs, types.KnowledgeTypeFAQ)
-		}
-		logger.Info(ctx, "Vector retrieval parameters setup completed")
 	}
 
 	// Add keyword retrieval params if supported and any document KB has
