@@ -35,6 +35,7 @@ import {
   batchReparseKnowledge,
   getKnowledgeSpans,
   getKnowledgeDetails,
+  createKnowledgeFolder,
   listKnowledgeFolders,
   moveKnowledgeToFolder,
   renameKnowledgeFolder,
@@ -1055,6 +1056,17 @@ const handleFolderRename = async ({ from, to }: { from: string; to: string }) =>
     }
     resetPage();
     await loadKnowledgeFiles(kbId.value);
+    await loadFolderTree(kbId.value);
+  } catch (error: any) {
+    MessagePlugin.error(error?.message || t('knowledgeBase.folderTree.renameFailed'));
+  }
+};
+
+const handleFolderCreate = async (folderPath: string) => {
+  if (!kbId.value || !folderPath) return;
+  try {
+    await createKnowledgeFolder(kbId.value, folderPath);
+    MessagePlugin.success(t('common.createSuccess'));
     await loadFolderTree(kbId.value);
   } catch (error: any) {
     MessagePlugin.error(error?.message || t('knowledgeBase.folderTree.renameFailed'));
@@ -2572,7 +2584,7 @@ const handleKBEditorSuccess = (kbIdValue: string) => {
           <KbFolderTree v-if="showFolderTree && !folderTreeCollapsed" :tree="folderTree" :selected-path="selectedFolderPath"
             :loading="folderTreeLoading" :can-edit="canEdit" :root-label="kbInfo?.name"
             @select="handleFolderSelect" @update:collapsed="handleFolderTreeCollapsedChange"
-            @rename="handleFolderRename" @move="openFolderMoveDialog" />
+            @rename="handleFolderRename" @move="openFolderMoveDialog" @create="handleFolderCreate" />
           <div class="tag-content">
             <div class="doc-card-area">
               <div class="doc-filter-bar">

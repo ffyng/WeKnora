@@ -93,6 +93,9 @@ type KnowledgeService interface {
 	// folder_path of every knowledge entry in a knowledge base, with per-folder
 	// document counts. It powers the document sidebar tree.
 	ListKnowledgeFolderTree(ctx context.Context, kbID string) (*types.KnowledgeFolderTree, error)
+	// CreateKnowledgeFolder records an empty folder in a knowledge base so it
+	// shows up in the folder tree before any document is filed into it.
+	CreateKnowledgeFolder(ctx context.Context, kbID string, folderPath string) (string, error)
 	// MoveKnowledgeToFolder re-files knowledge entries under the given folder
 	// path (empty means the knowledge base top level). Folders are derived from
 	// the stored paths, so a path that does not exist yet is created implicitly.
@@ -294,6 +297,30 @@ type KnowledgeRepository interface {
 		tenantID uint64,
 		kbID string,
 	) ([]*types.KnowledgeFolderCount, error)
+	// ListKnowledgeFolderMarkers lists the explicitly created (possibly empty)
+	// folder paths of a knowledge base.
+	ListKnowledgeFolderMarkers(
+		ctx context.Context,
+		tenantID uint64,
+		kbID string,
+	) ([]string, error)
+	// CreateKnowledgeFolderMarker records folderPath as an existing folder;
+	// repeated calls for the same path are a no-op.
+	CreateKnowledgeFolderMarker(
+		ctx context.Context,
+		tenantID uint64,
+		kbID string,
+		folderPath string,
+	) error
+	// RenameKnowledgeFolderMarkers rewrites folder markers under a renamed or
+	// moved folder and returns the number of marker rows moved.
+	RenameKnowledgeFolderMarkers(
+		ctx context.Context,
+		tenantID uint64,
+		kbID string,
+		from string,
+		to string,
+	) (int64, error)
 	// UpdateKnowledgeFolderPath files the given entries under folderPath.
 	UpdateKnowledgeFolderPath(
 		ctx context.Context,

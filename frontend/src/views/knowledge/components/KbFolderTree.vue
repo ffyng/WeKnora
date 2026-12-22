@@ -7,6 +7,16 @@
           :title="t('knowledgeBase.folderTree.totalDocuments', { count: tree.total_document_count })">
           {{ t('knowledgeBase.folderTree.totalDocuments', { count: tree.total_document_count }) }}
         </span>
+        <t-tooltip v-if="canEdit" :content="t('knowledgeBase.moveToFolder.newFolderAddRoot')" placement="top">
+          <button
+            type="button"
+            class="kb-folder-tree__icon-btn"
+            :aria-label="t('knowledgeBase.moveToFolder.newFolderAddRoot')"
+            @click="startCreate"
+          >
+            <t-icon name="folder-add" size="15px" />
+          </button>
+        </t-tooltip>
         <t-tooltip :content="t('knowledgeBase.folderTree.collapse')" placement="top">
           <button
             type="button"
@@ -37,6 +47,20 @@
         </div>
       </template>
       <template v-else>
+        <div v-if="creating" class="kb-folder-row is-editable">
+          <span class="kb-folder-row__toggle-placeholder" aria-hidden="true" />
+          <t-icon name="folder" class="kb-folder-row__icon" />
+          <input
+            ref="createInputRef"
+            v-model="createValue"
+            class="kb-folder-row__rename"
+            :placeholder="t('knowledgeBase.moveToFolder.newFolderPlaceholder')"
+            @click.stop
+            @keydown.enter="commitCreate"
+            @keydown.esc="cancelCreate"
+            @blur="commitCreate"
+          />
+        </div>
         <div
           v-for="row in rows"
           :key="row.path || '__root__'"
@@ -144,6 +168,7 @@ import {
   buildFolderRows,
   folderAncestorPaths,
   joinFolderPath,
+  normalizeFolderPath,
   ROOT_FOLDER_PATH,
   type FolderRow,
 } from '../folderTree'
@@ -167,6 +192,7 @@ const emit = defineEmits<{
   'update:collapsed': [collapsed: boolean]
   rename: [payload: { from: string; to: string }]
   move: [path: string]
+  create: [path: string]
 }>()
 
 const { t } = useI18n()
@@ -216,6 +242,31 @@ const onFolderMenuRename = async (row: FolderRow) => {
 const onFolderMenuMove = (row: FolderRow) => {
   menuOpenPath.value = null
   emit('move', row.path)
+}
+
+const creating = ref(false)
+const createValue = ref('')
+const createInputRef = ref<HTMLInputElement | HTMLInputElement[] | null>(null)
+
+const startCreate = async () => {
+  creating.value = true
+  createValue.value = ''
+  await nextTick()
+  const input = Array.isArray(createInputRef.value) ? createInputRef.value[0] : createInputRef.value
+  input?.focus()
+}
+
+const cancelCreate = () => {
+  creating.value = false
+  createValue.value = ''
+}
+
+const commitCreate = () => {
+  if (!creating.value) return
+  const path = normalizeFolderPath(createValue.value)
+  cancelCreate()
+  if (!path) return
+  emit('create', path)
 }
 
 const cancelRename = () => {

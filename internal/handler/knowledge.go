@@ -1729,6 +1729,72 @@ func (h *KnowledgeHandler) RenameKnowledgeFolder(c *gin.Context) {
 	})
 }
 
+// CreateKnowledgeFolderRequest is the body schema for POST /knowledge/folders.
+type CreateKnowledgeFolderRequest struct {
+	// Folder path to create; nested paths are allowed (a/b/c).
+	FolderPath string `json:"folder_path" binding:"required" extensions:"x-agent=folder_path"`
+}
+
+// CreateKnowledgeFolderData is the response payload of the folder create route.
+type CreateKnowledgeFolderData struct {
+	FolderPath string `json:"folder_path"`
+}
+
+// CreateKnowledgeFolder godoc
+// @Summary      新建空文件夹
+// @Description  在知识库中显式创建一个文件夹（可为空），使其立即出现在目录树中。文件夹路径使用 / 分隔
+// @Tags         知识管理
+// @Accept       json
+// @Produce      json
+// @Param        id       path      string                         true  "知识库ID"  extensions(x-agent=knowledge_base_id)
+// @Param        request  body      CreateKnowledgeFolderRequest   true  "新建文件夹请求"
+// @Success      200      {object}  handler.DataResponse{data=handler.CreateKnowledgeFolderData}  "创建成功"
+// @Failure      400      {object}  errors.AppError               "请求参数错误"
+// @Failure      403      {object}  errors.AppError               "权限不足"
+// @Security     Bearer
+// @Security     ApiKeyAuth
+// @Router       /knowledge-bases/{id}/knowledge/folders [post]
+func (h *KnowledgeHandler) CreateKnowledgeFolder(c *gin.Context) {
+	ctx := c.Request.Context()
+
+	var req CreateKnowledgeFolderRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.Error(errors.NewBadRequestError("Invalid request parameters: " + err.Error()))
+		return
+	}
+
+	_, kbID, effectiveTenantID, permission, err := h.validateKnowledgeBaseWriteAccessWithKBID(c, c.Param("id"))
+	if err != nil {
+		c.Error(err)
+		return
+	}
+	if permission != types.OrgRoleAdmin && permission != types.OrgRoleEditor {
+		c.Error(errors.NewForbiddenError("No permission to modify knowledge"))
+		return
+	}
+	if err := h.requireKBOwnershipOrAdmin(c, kbID); err != nil {
+		c.Error(err)
+		return
+	}
+	ctx = types.WithExecutionTenant(c.Request.Context(), effectiveTenantID)
+
+	folderPath, err := h.kgService.CreateKnowledgeFolder(ctx, kbID, req.FolderPath)
+	if err != nil {
+		if appErr, ok := errors.IsAppError(err); ok {
+			c.Error(appErr)
+			return
+		}
+		logger.ErrorWithFields(ctx, err, nil)
+		c.Error(errors.NewInternalServerError(err.Error()))
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{
+		"success": true,
+		"data":    CreateKnowledgeFolderData{FolderPath: folderPath},
+	})
+}
+
 // dedupeKnowledgeIDs trims, drops empty and de-duplicates a batch of IDs while
 // preserving the caller's order.
 func dedupeKnowledgeIDs(raw []string) []string {
