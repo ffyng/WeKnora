@@ -294,7 +294,7 @@ func (s *knowledgeBaseService) hybridSearchCandidates(ctx context.Context,
 		if embErr != nil {
 			// Degrade to keyword-only retrieval instead of failing the whole
 			// search when the embedding model is unreachable.
-			logger.Warnf(ctx, "Query embedding failed, falling back to keyword-only retrieval: %v", embErr)
+			logger.Errorf(ctx, "[EMBEDDING_DEGRADED] Query embedding failed, falling back to keyword-only retrieval: %v", embErr)
 			params.DisableVectorMatch = true
 		} else {
 			params.QueryEmbedding = emb
@@ -534,7 +534,7 @@ func (s *knowledgeBaseService) buildRetrievalParams(
 		if err != nil {
 			// Degrade to keyword-only retrieval instead of failing the whole
 			// search when the embedding model is unreachable.
-			logger.Warnf(ctx, "Query embedding failed, skipping vector retrieval: %v", err)
+			logger.Errorf(ctx, "[EMBEDDING_DEGRADED] Query embedding failed, skipping vector retrieval: %v", err)
 		} else {
 			appendVectorParams := func(kbIDs []string, knowledgeType string) {
 				retrieveParams = append(retrieveParams, types.RetrieveParams{
