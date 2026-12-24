@@ -12,7 +12,7 @@
             type="button"
             class="kb-folder-tree__icon-btn"
             :aria-label="t('knowledgeBase.moveToFolder.newFolderAddRoot')"
-            @click="startCreate"
+            @click="startCreate()"
           >
             <t-icon name="folder-add" size="15px" />
           </button>
@@ -47,7 +47,8 @@
         </div>
       </template>
       <template v-else>
-        <div v-if="creating" class="kb-folder-row is-editable">
+        <template v-for="row in displayRows" :key="row.create ? '__create__' : (row.path || '__root__')">
+        <div v-if="row.create" class="kb-folder-row is-editable" :style="{ '--kb-folder-depth': row.depth }">
           <span class="kb-folder-row__toggle-placeholder" aria-hidden="true" />
           <t-icon name="folder" class="kb-folder-row__icon" />
           <input
@@ -61,9 +62,7 @@
             @blur="commitCreate"
           />
         </div>
-        <div
-          v-for="row in rows"
-          :key="row.path || '__root__'"
+        <div v-else
           class="kb-folder-row"
           :class="{
             active: selectedPath === row.path,
@@ -141,6 +140,10 @@
                 </button>
                 <template #content>
                   <div class="popup-menu kb-folder-row__menu" @click.stop>
+                    <div class="popup-menu-item" @click="onFolderMenuCreate(row)">
+                      <t-icon name="folder-add" class="menu-icon" />
+                      <span>{{ t('knowledgeBase.moveToFolder.newFolder') }}</span>
+                    </div>
                     <div class="popup-menu-item" @click="onFolderMenuRename(row)">
                       <t-icon name="edit" class="menu-icon" />
                       <span>{{ t('knowledgeBase.folderTree.rename') }}</span>
@@ -155,6 +158,7 @@
             </span>
           </template>
         </div>
+        </template>
       </template>
     </div>
   </aside>
@@ -234,6 +238,11 @@ const onFolderMenuVisible = (path: string, visible: boolean) => {
   menuOpenPath.value = visible ? path : null
 }
 
+const onFolderMenuCreate = async (row: FolderRow) => {
+  menuOpenPath.value = null
+  await startCreate(row.path)
+}
+
 const onFolderMenuRename = async (row: FolderRow) => {
   menuOpenPath.value = null
   await startRename(row)
@@ -245,12 +254,45 @@ const onFolderMenuMove = (row: FolderRow) => {
 }
 
 const creating = ref(false)
+const createParent = ref(ROOT_FOLDER_PATH)
 const createValue = ref('')
 const createInputRef = ref<HTMLInputElement | HTMLInputElement[] | null>(null)
 
-const startCreate = async () => {
+// The input row is shown as a child of the folder it will be created under,
+// so creating at any depth reads the same way as the tree itself.
+const displayRows = computed<Array<FolderRow & { create?: boolean }>>(() => {
+  const out: Array<FolderRow & { create?: boolean }> = []
+  for (const row of rows.value) {
+    out.push(row)
+    if (creating.value && createParent.value === row.path) {
+      out.push({
+        ...row,
+        create: true,
+        path: '__create__',
+        name: '',
+        depth: row.depth + 1,
+        hasChildren: false,
+        documentCount: 0,
+        totalCount: 0,
+      })
+    }
+  }
+  return out
+})
+
+const startCreate = async (parentPath: string = ROOT_FOLDER_PATH) => {
+  const parent = normalizeFolderPath(parentPath)
   creating.value = true
+  createParent.value = parent
   createValue.value = ''
+  // Make the parent row visible (and open it, so the new sub-folder shows up).
+  const next = new Set(expanded.value)
+  next.add(ROOT_FOLDER_PATH)
+  if (parent) {
+    folderAncestorPaths(parent).forEach((path) => next.add(path))
+    next.add(parent)
+  }
+  expanded.value = next
   await nextTick()
   const input = Array.isArray(createInputRef.value) ? createInputRef.value[0] : createInputRef.value
   input?.focus()
@@ -263,8 +305,11 @@ const cancelCreate = () => {
 
 const commitCreate = () => {
   if (!creating.value) return
-  const path = normalizeFolderPath(createValue.value)
+  const name = normalizeFolderPath(createValue.value)
+  const parent = createParent.value
   cancelCreate()
+  if (!name) return
+  const path = joinFolderPath(parent, name)
   if (!path) return
   emit('create', path)
 }
@@ -309,6 +354,8 @@ watch(
   },
   { immediate: true },
 )
+
+defineExpose({ startCreate })
 </script>
 
 <style scoped lang="less">

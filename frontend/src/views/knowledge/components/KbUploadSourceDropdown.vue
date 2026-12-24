@@ -76,6 +76,7 @@ const props = withDefaults(defineProps<{
   acceptFileTypes?: string
   supportedFileTypes?: string[]
   includeManual?: boolean
+  includeNewFolder?: boolean
   triggerIcon?: string
   triggerLabel?: string
   triggerClass?: string
@@ -86,6 +87,7 @@ const props = withDefaults(defineProps<{
   acceptFileTypes: '',
   supportedFileTypes: () => [],
   includeManual: false,
+  includeNewFolder: false,
   triggerIcon: 'file-add',
   triggerClass: '',
   dataGuide: '',
@@ -97,6 +99,7 @@ const emit = defineEmits<{
   files: [files: File[]]
   url: [url: string]
   manual: []
+  newFolder: []
 }>()
 
 const { t } = useI18n()
@@ -141,6 +144,13 @@ const dropdownOptions = computed(() => {
       prefixIcon: () => h(EditIcon, sourceIconProps),
     })
   }
+  if (props.includeNewFolder) {
+    options.push({
+      content: t('knowledgeEditor.wikiBrowser.newRootFolder'),
+      value: 'newFolder',
+      prefixIcon: () => h(FolderAddIcon, sourceIconProps),
+    })
+  }
   return options
 })
 
@@ -158,6 +168,9 @@ const handleActionSelect = (data: { value: string }) => {
       break
     case 'manualCreate':
       emit('manual')
+      break
+    case 'newFolder':
+      emit('newFolder')
       break
     default:
       break

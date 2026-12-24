@@ -1073,6 +1073,28 @@ const handleFolderCreate = async (folderPath: string) => {
   }
 };
 
+const newFolderDialogVisible = ref(false);
+const newFolderName = ref('');
+
+const openNewFolderDialog = () => {
+  newFolderName.value = '';
+  newFolderDialogVisible.value = true;
+};
+
+const cancelNewFolderDialog = () => {
+  newFolderDialogVisible.value = false;
+  newFolderName.value = '';
+};
+
+const confirmNewFolderDialog = async () => {
+  const name = newFolderName.value.trim();
+  if (!name) return;
+  const target = joinFolderPath(selectedFolderPath.value, name);
+  newFolderDialogVisible.value = false;
+  newFolderName.value = '';
+  await handleFolderCreate(target);
+};
+
 const folderMoveVisible = ref(false);
 const folderMoveFrom = ref('');
 
@@ -2732,10 +2754,10 @@ const handleKBEditorSuccess = (kbIdValue: string) => {
                   </div>
                   <div v-if="canEdit" class="doc-filter-actions">
                     <KbUploadSourceDropdown ref="uploadSourceRef" :accept-file-types="acceptFileTypes"
-                      :supported-file-types="[...supportedFileTypes]" include-manual trigger-icon="add" :trigger-label="t('knowledgeBase.addDocument')"
+                      :supported-file-types="[...supportedFileTypes]" include-manual include-new-folder trigger-icon="add" :trigger-label="t('knowledgeBase.addDocument')"
                       trigger-class="content-bar-icon-btn" data-guide="kb-detail-add-doc"
                       :tooltip="t('knowledgeBase.addDocument')" placement="bottom-right" @files="handleUploadSourceFiles"
-                      @url="handleUploadSourceUrl" @manual="handleManualCreate" />
+                      @url="handleUploadSourceUrl" @manual="handleManualCreate" @new-folder="openNewFolderDialog" />
                   </div>
                 </div>
               </div>
@@ -2891,6 +2913,21 @@ const handleKBEditorSuccess = (kbIdValue: string) => {
   <!-- 文件夹移动（改路径）弹窗 -->
   <FolderMoveDialog :visible="folderMoveVisible" :options="folderOptions" :from-path="folderMoveFrom"
     @update:visible="folderMoveVisible = $event" @confirm="confirmFolderMove" />
+
+  <!-- 新建目录弹窗（从「添加文档」下拉进入，建在当前选中的目录下） -->
+  <t-dialog :visible="newFolderDialogVisible" :header="t('knowledgeBase.moveToFolder.newFolder')"
+    :confirm-btn="{ content: t('common.confirm'), theme: 'primary' }"
+    :cancel-btn="{ content: t('common.cancel') }" width="460px"
+    @update:visible="newFolderDialogVisible = $event"
+    @confirm="confirmNewFolderDialog" @cancel="cancelNewFolderDialog">
+    <div class="new-folder-dialog">
+      <div class="new-folder-dialog__hint">
+        {{ selectedFolderPath ? t('knowledgeBase.moveToFolder.newFolderAddUnder', { folder: selectedFolderPath }) : t('knowledgeBase.moveToFolder.newFolderAddRoot') }}
+      </div>
+      <t-input v-model="newFolderName" :placeholder="t('knowledgeBase.moveToFolder.newFolderPlaceholder')"
+        autofocus @enter="confirmNewFolderDialog" />
+    </div>
+  </t-dialog>
 
 </template>
 <style>
