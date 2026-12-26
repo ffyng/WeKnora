@@ -1,9 +1,15 @@
 package service
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"mime/multipart"
+	"net/http"
+	"os"
 	"sort"
 	"strings"
 	"time"
@@ -523,8 +529,67 @@ func (r *runContext) predictCaption(ctx context.Context, prompt, purpose string)
 // predictOCR transcribes text from an image, with the tunable the current
 // pipeline offers for it. The image_ocr purpose labels the VLM call in the
 // usage log so it can be told apart from the observation step.
+//
+// When WEKNORA_OCR_SERVICE_URL is set, an external OCR service is tried first
+// (cheap, local, deterministic) and the VLM is only used as a fallback when
+// that service fails or returns no text.
 func (r *runContext) predictOCR(ctx context.Context, prompt string) (string, error) {
+	if text, used, err := r.externalOCR(ctx); used {
+		if err == nil && strings.TrimSpace(text) != "" {
+			return text, nil
+		}
+		logger.Warnf(ctx, "[ImageMultimodal] External OCR failed, falling back to VLM: %v", err)
+	}
 	return r.think(types.WithLLMCallMetadata(ctx, "image_ocr", ""), prompt, r.ocrThinkingKey)
+}
+
+// externalOCR posts the image bytes to an optional OCR service configured via
+// WEKNORA_OCR_SERVICE_URL (POST {base}/ocr, multipart field "file", JSON
+// {"text": "..."}). used is false when no service is configured.
+func (r *runContext) externalOCR(ctx context.Context) (text string, used bool, err error) {
+	base := strings.TrimSpace(os.Getenv("WEKNORA_OCR_SERVICE_URL"))
+	if base == "" || len(r.imageBytes) == 0 {
+		return "", false, nil
+	}
+	var body bytes.Buffer
+	w := multipart.NewWriter(&body)
+	part, err := w.CreateFormFile("file", "image.png")
+	if err != nil {
+		return "", true, err
+	}
+	if _, err := part.Write(r.imageBytes); err != nil {
+		return "", true, err
+	}
+	if err := w.Close(); err != nil {
+		return "", true, err
+	}
+	reqCtx, cancel := context.WithTimeout(ctx, 120*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(reqCtx, http.MethodPost,
+		strings.TrimRight(base, "/")+"/ocr", &body)
+	if err != nil {
+		return "", true, err
+	}
+	req.Header.Set("Content-Type", w.FormDataContentType())
+	if key := strings.TrimSpace(os.Getenv("WEKNORA_OCR_SERVICE_API_KEY")); key != "" {
+		req.Header.Set("X-API-Key", key)
+	}
+	resp, err := (&http.Client{}).Do(req)
+	if err != nil {
+		return "", true, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
+		return "", true, fmt.Errorf("ocr service status %d: %s", resp.StatusCode, strings.TrimSpace(string(msg)))
+	}
+	var out struct {
+		Text string `json:"text"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&out); err != nil {
+		return "", true, err
+	}
+	return out.Text, true, nil
 }
 
 // think asks the model with the thinking switch the pipeline wired to this
