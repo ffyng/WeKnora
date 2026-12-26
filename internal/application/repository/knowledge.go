@@ -10,6 +10,7 @@ import (
 	"github.com/Tencent/WeKnora/internal/common"
 	"github.com/Tencent/WeKnora/internal/types"
 	"github.com/Tencent/WeKnora/internal/types/interfaces"
+	"github.com/google/uuid"
 	"gorm.io/gorm"
 )
 
@@ -1259,4 +1260,112 @@ func (r *knowledgeRepository) ListIDsByTagIDs(
 		Distinct("knowledges.id").
 		Pluck("knowledges.id", &ids).Error
 	return ids, err
+}
+
+// ListKnowledgeFolderMarkers returns the explicitly created folder paths of a
+// knowledge base. They are merged into the folder tree so empty folders stay
+// visible.
+func (r *knowledgeRepository) ListKnowledgeFolderMarkers(
+	ctx context.Context,
+	tenantID uint64,
+	kbID string,
+) ([]string, error) {
+	var paths []string
+	if err := r.db.WithContext(ctx).
+		Model(&types.KnowledgeFolderMarker{}).
+		Where("tenant_id = ? AND knowledge_base_id = ?", tenantID, kbID).
+		Pluck("folder_path", &paths).Error; err != nil {
+		return nil, err
+	}
+	return paths, nil
+}
+
+// CreateKnowledgeFolderMarker records an empty folder path, ignoring paths that
+// are already recorded.
+func (r *knowledgeRepository) CreateKnowledgeFolderMarker(
+	ctx context.Context,
+	tenantID uint64,
+	kbID string,
+	folderPath string,
+) error {
+	if folderPath == "" {
+		return nil
+	}
+	var existing int64
+	if err := r.db.WithContext(ctx).
+		Model(&types.KnowledgeFolderMarker{}).
+		Where("tenant_id = ? AND knowledge_base_id = ? AND folder_path = ?", tenantID, kbID, folderPath).
+		Count(&existing).Error; err != nil {
+		return err
+	}
+	if existing > 0 {
+		return nil
+	}
+	return r.db.WithContext(ctx).Create(&types.KnowledgeFolderMarker{
+		ID:              uuid.NewString(),
+		TenantID:        tenantID,
+		KnowledgeBaseID: kbID,
+		FolderPath:      folderPath,
+	}).Error
+}
+
+// RenameKnowledgeFolderMarkers rewrites folder markers under a renamed folder
+// (and its descendants) to the new path. A marker whose destination already
+// exists is dropped instead of duplicated.
+func (r *knowledgeRepository) RenameKnowledgeFolderMarkers(
+	ctx context.Context,
+	tenantID uint64,
+	kbID string,
+	from string,
+	to string,
+) (int64, error) {
+	if from == "" || to == "" {
+		return 0, nil
+	}
+	var rows []*types.KnowledgeFolderMarker
+	if err := r.db.WithContext(ctx).
+		Where("tenant_id = ? AND knowledge_base_id = ? AND (folder_path = ? OR folder_path LIKE ? ESCAPE ?)",
+			tenantID, kbID, from, escapeLikeKeyword(from)+"/%", likeEscapeChar).
+		Find(&rows).Error; err != nil {
+		return 0, err
+	}
+	if len(rows) == 0 {
+		return 0, nil
+	}
+	var moved int64
+	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		for _, row := range rows {
+			target := types.NormalizeKnowledgeFolderPath(to + strings.TrimPrefix(row.FolderPath, from))
+			if target == row.FolderPath {
+				continue
+			}
+			if target != "" {
+				var existing int64
+				if err := tx.Model(&types.KnowledgeFolderMarker{}).
+					Where("tenant_id = ? AND knowledge_base_id = ? AND folder_path = ?", tenantID, kbID, target).
+					Count(&existing).Error; err != nil {
+					return err
+				}
+				if existing == 0 {
+					if err := tx.Create(&types.KnowledgeFolderMarker{
+						ID:              uuid.NewString(),
+						TenantID:        tenantID,
+						KnowledgeBaseID: kbID,
+						FolderPath:      target,
+					}).Error; err != nil {
+						return err
+					}
+				}
+			}
+			if err := tx.Delete(&types.KnowledgeFolderMarker{}, "id = ?", row.ID).Error; err != nil {
+				return err
+			}
+			moved++
+		}
+		return nil
+	})
+	if err != nil {
+		return 0, err
+	}
+	return moved, nil
 }

@@ -40,6 +40,24 @@ func (r *folderMoveRepoStub) RenameKnowledgeFolderPath(
 	return 1, nil
 }
 
+func (r *folderMoveRepoStub) ListKnowledgeFolderMarkers(
+	_ context.Context, _ uint64, _ string,
+) ([]string, error) {
+	return nil, nil
+}
+
+func (r *folderMoveRepoStub) CreateKnowledgeFolderMarker(
+	_ context.Context, _ uint64, _ string, _ string,
+) error {
+	return nil
+}
+
+func (r *folderMoveRepoStub) RenameKnowledgeFolderMarkers(
+	_ context.Context, _ uint64, _ string, _ string, _ string,
+) (int64, error) {
+	return 0, nil
+}
+
 func folderMoveContext() context.Context {
 	ctx := context.WithValue(context.Background(), types.TenantIDContextKey, uint64(1))
 	return (&access.KBAccess{

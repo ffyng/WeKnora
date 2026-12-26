@@ -715,12 +715,65 @@ func (s *knowledgeService) ListPagedKnowledgeByKnowledgeBaseID(ctx context.Conte
 func (s *knowledgeService) ListKnowledgeFolderTree(ctx context.Context,
 	kbID string,
 ) (*types.KnowledgeFolderTree, error) {
-	counts, err := s.repo.ListKnowledgeFolderCounts(ctx,
-		ctx.Value(types.TenantIDContextKey).(uint64), kbID)
+	tenantID := ctx.Value(types.TenantIDContextKey).(uint64)
+	counts, err := s.repo.ListKnowledgeFolderCounts(ctx, tenantID, kbID)
 	if err != nil {
 		return nil, err
 	}
+	markers, err := s.repo.ListKnowledgeFolderMarkers(ctx, tenantID, kbID)
+	if err != nil {
+		return nil, err
+	}
+	seen := make(map[string]struct{}, len(counts)+len(markers))
+	for _, row := range counts {
+		if row != nil {
+			seen[row.FolderPath] = struct{}{}
+		}
+	}
+	for _, path := range markers {
+		normalized := types.NormalizeKnowledgeFolderPath(path)
+		if normalized == "" {
+			continue
+		}
+		if _, ok := seen[normalized]; ok {
+			continue
+		}
+		seen[normalized] = struct{}{}
+		counts = append(counts, &types.KnowledgeFolderCount{FolderPath: normalized})
+	}
 	return types.BuildKnowledgeFolderTree(counts), nil
+}
+
+// CreateKnowledgeFolder records an empty folder in a knowledge base. Folders are
+// derived from document paths, so the marker table is what keeps a folder with
+// no documents visible in the tree.
+func (s *knowledgeService) CreateKnowledgeFolder(ctx context.Context,
+	kbID string, folderPath string,
+) (string, error) {
+	target, err := normalizeTargetFolderPath(ctx, folderPath)
+	if err != nil {
+		return "", err
+	}
+	if target == "" {
+		return "", werrors.NewBadRequestError("文件夹名称不能为空")
+	}
+	kb, err := s.kbService.GetKnowledgeBaseByID(ctx, kbID)
+	if err != nil {
+		return "", err
+	}
+	if kb == nil || kb.ID != kbID {
+		return "", werrors.NewNotFoundError("knowledge base not found")
+	}
+	ctx, err = requireKBWrite(ctx, kb)
+	if err != nil {
+		return "", err
+	}
+	if err := s.repo.CreateKnowledgeFolderMarker(ctx, kb.TenantID, kbID, target); err != nil {
+		logger.Errorf(ctx, "Failed to create folder %q in kb %s: %v", target, kbID, err)
+		return "", err
+	}
+	logger.Infof(ctx, "Created folder %q in kb %s", target, kbID)
+	return target, nil
 }
 
 // MoveKnowledgeToFolder re-files knowledge entries under folderPath. Since
@@ -799,9 +852,14 @@ func (s *knowledgeService) RenameKnowledgeFolder(ctx context.Context,
 		logger.Errorf(ctx, "Failed to rename folder %q to %q: %v", source, target, err)
 		return 0, err
 	}
-	logger.Infof(ctx, "Renamed folder %q to %q in kb %s, %d entries affected",
-		source, target, kbID, affected)
-	return affected, nil
+	markersMoved, err := s.repo.RenameKnowledgeFolderMarkers(ctx, tenantID, kbID, source, target)
+	if err != nil {
+		logger.Errorf(ctx, "Failed to rename folder markers %q to %q: %v", source, target, err)
+		return 0, err
+	}
+	logger.Infof(ctx, "Renamed folder %q to %q in kb %s, %d entries and %d markers affected",
+		source, target, kbID, affected, markersMoved)
+	return affected + markersMoved, nil
 }
 
 // normalizeTargetFolderPath canonicalizes a caller-supplied destination folder
