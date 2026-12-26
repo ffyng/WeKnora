@@ -121,6 +121,10 @@
                       <t-icon name="edit" class="menu-icon" />
                       <span>{{ t('knowledgeBase.folderTree.rename') }}</span>
                     </div>
+                    <div class="popup-menu-item" @click="onFolderMenuMove(row)">
+                      <t-icon name="swap" class="menu-icon" />
+                      <span>{{ t('knowledgeBase.moveToFolder.action') }}</span>
+                    </div>
                   </div>
                 </template>
               </t-popup>
@@ -162,6 +166,7 @@ const emit = defineEmits<{
   select: [path: string]
   'update:collapsed': [collapsed: boolean]
   rename: [payload: { from: string; to: string }]
+  move: [path: string]
 }>()
 
 const { t } = useI18n()
@@ -206,6 +211,11 @@ const onFolderMenuVisible = (path: string, visible: boolean) => {
 const onFolderMenuRename = async (row: FolderRow) => {
   menuOpenPath.value = null
   await startRename(row)
+}
+
+const onFolderMenuMove = (row: FolderRow) => {
+  menuOpenPath.value = null
+  emit('move', row.path)
 }
 
 const cancelRename = () => {

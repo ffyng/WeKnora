@@ -52,6 +52,7 @@ import AssistantActionsButton from '@/components/assistant/AssistantActionsButto
 import KbUploadSourceDropdown from './components/KbUploadSourceDropdown.vue';
 import KbFolderTree from './components/KbFolderTree.vue';
 import BatchTagDialog from './components/BatchTagDialog.vue';
+import FolderMoveDialog from './components/FolderMoveDialog.vue';
 import type { KnowledgeProcessOverrides } from '@/types/knowledgeProcess';
 import { useUploadConfirmStore, type UploadConfirmResult } from '@/stores/uploadConfirm';
 import { useUploadTasksStore } from '@/stores/uploadTasks';
@@ -74,6 +75,7 @@ import {
   folderDocumentCounts,
   folderPathExists as folderExistsInTree,
   isFilteringDocuments,
+  joinFolderPath,
   ROOT_FOLDER_PATH,
 } from './folderTree';
 import {
@@ -1086,6 +1088,24 @@ const handleFolderRename = async ({ from, to }: { from: string; to: string }) =>
   } catch (error: any) {
     MessagePlugin.error(error?.message || t('knowledgeBase.folderTree.renameFailed'));
   }
+};
+
+const folderMoveVisible = ref(false);
+const folderMoveFrom = ref('');
+
+const openFolderMoveDialog = (path: string) => {
+  if (!path) return;
+  folderMoveFrom.value = path;
+  folderMoveVisible.value = true;
+};
+
+const confirmFolderMove = async (targetPath: string) => {
+  const from = folderMoveFrom.value;
+  if (!from) return;
+  const leaf = from.split('/').pop() || from;
+  const to = joinFolderPath(targetPath, leaf);
+  if (to === from) return;
+  await handleFolderRename({ from, to });
 };
 
 const handleFolderTreeCollapsedChange = (value: boolean) => {
@@ -2618,7 +2638,7 @@ const handleKBEditorSuccess = (kbIdValue: string) => {
           <KbFolderTree v-if="showFolderTree && !folderTreeCollapsed" :tree="folderTree" :selected-path="selectedFolderPath"
             :loading="folderTreeLoading" :can-edit="canEdit" :root-label="kbInfo?.name"
             @select="handleFolderSelect" @update:collapsed="handleFolderTreeCollapsedChange"
-            @rename="handleFolderRename" />
+            @rename="handleFolderRename" @move="openFolderMoveDialog" />
           <div class="tag-content">
             <div class="doc-card-area">
               <div class="doc-filter-bar">
@@ -2921,6 +2941,10 @@ const handleKBEditorSuccess = (kbIdValue: string) => {
     :pre-selected-tag-ids="batchTagPreSelectedIds"
     :confirm-loading="batchTagging"
     @update:visible="batchTagDialogVisible = $event" @confirm="onBatchTagConfirm" />
+
+  <!-- 文件夹移动（改路径）弹窗 -->
+  <FolderMoveDialog :visible="folderMoveVisible" :options="folderOptions" :from-path="folderMoveFrom"
+    @update:visible="folderMoveVisible = $event" @confirm="confirmFolderMove" />
 
 </template>
 <style>
